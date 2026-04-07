@@ -1,0 +1,345 @@
+import { useState } from "react";
+
+const ACCENT = "#00C896";
+const BG = "#0D0F14";
+const CARD = "#161A22";
+const BORDER = "#232733";
+
+function CharBar({ count }) {
+  const min = 75, max = 100;
+  const pct = Math.min((count / max) * 100, 100);
+  const ok = count >= min && count <= max;
+  const low = count < min;
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div style={{
+        height: 4, borderRadius: 99, background: "#232733", overflow: "hidden"
+      }}>
+        <div style={{
+          width: `${pct}%`, height: "100%", borderRadius: 99,
+          background: ok ? ACCENT : low ? "#f0b429" : "#e55353",
+          transition: "width 0.4s, background 0.3s"
+        }} />
+      </div>
+      <span style={{
+        fontSize: 11, color: ok ? ACCENT : low ? "#f0b429" : "#e55353",
+        fontFamily: "monospace"
+      }}>
+        {count} chars {ok ? "✓ Good" : low ? `(need ${min - count} more)` : `(${count - max} over)`}
+      </span>
+    </div>
+  );
+}
+
+function ResultCard({ url, status, altText, error, index }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard.writeText(altText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div style={{
+      background: CARD, border: `1px solid ${BORDER}`, borderRadius: 14,
+      padding: "16px 18px", display: "flex", gap: 14, alignItems: "flex-start"
+    }}>
+      {/* Thumbnail */}
+      <div style={{
+        width: 64, height: 64, borderRadius: 8, overflow: "hidden",
+        background: "#1a1f2b", flexShrink: 0, border: `1px solid ${BORDER}`
+      }}>
+        {url && (
+          <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            onError={e => { e.target.style.display = "none"; }} />
+        )}
+      </div>
+
+      {/* Content */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <span style={{
+            background: "#1a1f2b", color: ACCENT, border: `1px solid ${ACCENT}33`,
+            borderRadius: 6, fontSize: 11, fontWeight: 700, padding: "1px 8px",
+            fontFamily: "monospace"
+          }}>#{index + 1}</span>
+          <span style={{
+            fontSize: 11, color: "#555", overflow: "hidden", textOverflow: "ellipsis",
+            whiteSpace: "nowrap", maxWidth: 320
+          }}>{url}</span>
+        </div>
+
+        {status === "loading" && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", gap: 4 }}>
+              {[0, 1, 2].map(i => (
+                <div key={i} style={{
+                  width: 6, height: 6, borderRadius: "50%", background: ACCENT,
+                  animation: `bounce 1.2s ${i * 0.2}s infinite`
+                }} />
+              ))}
+            </div>
+            <span style={{ color: "#888", fontSize: 13 }}>Image analyze ho rahi hai...</span>
+          </div>
+        )}
+
+        {status === "done" && (
+          <>
+            <div style={{
+              color: "#e8eaf0", fontSize: 14, lineHeight: 1.5,
+              background: "#0D0F14", borderRadius: 8, padding: "10px 12px",
+              border: `1px solid ${BORDER}`, marginBottom: 4
+            }}>
+              {altText}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <CharBar count={altText?.length || 0} />
+              <button onClick={copy} style={{
+                background: copied ? ACCENT : "transparent",
+                color: copied ? "#000" : ACCENT,
+                border: `1px solid ${ACCENT}`,
+                borderRadius: 7, padding: "4px 14px", fontSize: 12,
+                fontWeight: 600, cursor: "pointer", transition: "all 0.2s", flexShrink: 0
+              }}>
+                {copied ? "✓ Copied!" : "Copy"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {status === "error" && (
+          <div style={{
+            color: "#e55353", fontSize: 13, background: "#1a0f0f",
+            borderRadius: 8, padding: "8px 12px", border: "1px solid #e5535333"
+          }}>
+            ⚠ {error}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function AltTextGenerator() {
+  const [urls, setUrls] = useState("");
+  const [results, setResults] = useState([]);
+  const [isRunning, setIsRunning] = useState(false);
+
+  const urlList = urls
+    .split("\n")
+    .map(u => u.trim())
+    .filter(u => u.length > 0)
+    .slice(0, 10);
+
+  const generate = async () => {
+    if (!urlList.length) return;
+    setIsRunning(true);
+    setResults(urlList.map(url => ({ url, status: "loading", altText: "", error: "" })));
+
+    await Promise.all(
+      urlList.map(async (url, i) => {
+        try {
+          const response = await fetch("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "claude-sonnet-4-20250514",
+              max_tokens: 200,
+              messages: [{
+                role: "user",
+                content: [
+                  {
+                    type: "image",
+                    source: { type: "url", url }
+                  },
+                  {
+                    type: "text",
+                    text: `You are an SEO expert. Look at this image carefully and describe WHAT IS ACTUALLY IN THE IMAGE visually.
+
+Rules:
+- Write ONLY the alt text, nothing else
+- Length: strictly 75 to 100 characters (count carefully)
+- Describe what you SEE in the image: objects, people, colors, actions, context
+- Do NOT use the URL or filename
+- Do NOT add quotes, labels, or explanations
+- Make it descriptive and SEO-friendly
+- Start directly with the description
+
+Write the alt text now:`
+                  }
+                ]
+              }]
+            })
+          });
+
+          const data = await response.json();
+          if (data.error) throw new Error(data.error.message);
+          
+          let text = data.content?.map(b => b.text || "").join("").trim();
+          // Ensure 75-100 chars
+          if (text.length > 100) text = text.slice(0, 100).trim();
+
+          setResults(prev => {
+            const updated = [...prev];
+            updated[i] = { url, status: "done", altText: text, error: "" };
+            return updated;
+          });
+        } catch (err) {
+          setResults(prev => {
+            const updated = [...prev];
+            updated[i] = {
+              url, status: "error", altText: "",
+              error: err.message || "Image fetch nahi hui, URL check karein"
+            };
+            return updated;
+          });
+        }
+      })
+    );
+    setIsRunning(false);
+  };
+
+  const copyAll = () => {
+    const text = results
+      .filter(r => r.status === "done")
+      .map((r, i) => `Image ${i + 1}: ${r.altText}`)
+      .join("\n");
+    navigator.clipboard.writeText(text);
+  };
+
+  const doneCount = results.filter(r => r.status === "done").length;
+
+  return (
+    <div style={{
+      minHeight: "100vh", background: BG, fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
+      padding: "32px 16px", color: "#e8eaf0"
+    }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap');
+        @keyframes bounce { 0%,80%,100%{transform:scale(0.6);opacity:0.4} 40%{transform:scale(1);opacity:1} }
+        * { box-sizing: border-box; }
+        textarea:focus { outline: none; border-color: ${ACCENT} !important; }
+        ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: #1a1f2b; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+      `}</style>
+
+      <div style={{ maxWidth: 720, margin: "0 auto" }}>
+        {/* Header */}
+        <div style={{ marginBottom: 32, textAlign: "center" }}>
+          <div style={{
+            display: "inline-flex", alignItems: "center", gap: 8,
+            background: `${ACCENT}15`, border: `1px solid ${ACCENT}33`,
+            borderRadius: 99, padding: "4px 14px", fontSize: 12,
+            color: ACCENT, fontWeight: 600, marginBottom: 16
+          }}>
+            <span>🔍</span> SEO Image Alt Text Generator
+          </div>
+          <h1 style={{
+            fontSize: "clamp(24px, 5vw, 36px)", fontWeight: 700, margin: "0 0 8px",
+            fontFamily: "'Space Grotesk', sans-serif",
+            background: `linear-gradient(135deg, #fff 0%, ${ACCENT} 100%)`,
+            WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent"
+          }}>
+            Image Alt Text Generator
+          </h1>
+          <p style={{ color: "#888", fontSize: 14, margin: 0 }}>
+            Ek saath 10 image URLs paste karein — AI image ko deeply dekhkar alt text likhega
+          </p>
+        </div>
+
+        {/* Input */}
+        <div style={{
+          background: CARD, border: `1px solid ${BORDER}`, borderRadius: 16,
+          padding: 20, marginBottom: 16
+        }}>
+          <label style={{ fontSize: 13, fontWeight: 600, color: "#aaa", display: "block", marginBottom: 8 }}>
+            Image URLs (ek line mein ek URL, max 10)
+          </label>
+          <textarea
+            value={urls}
+            onChange={e => setUrls(e.target.value)}
+            placeholder={"https://example.com/image1.jpg\nhttps://example.com/image2.png\nhttps://example.com/image3.webp"}
+            rows={6}
+            style={{
+              width: "100%", background: BG, border: `1px solid ${BORDER}`,
+              borderRadius: 10, padding: "12px 14px", color: "#e8eaf0",
+              fontSize: 13, fontFamily: "monospace", resize: "vertical",
+              lineHeight: 1.7, transition: "border 0.2s"
+            }}
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
+            <span style={{ fontSize: 12, color: urlList.length >= 10 ? "#e55353" : "#666" }}>
+              {urlList.length}/10 URLs
+            </span>
+            <button
+              onClick={generate}
+              disabled={isRunning || urlList.length === 0}
+              style={{
+                background: isRunning ? "#1a2b25" : ACCENT,
+                color: isRunning ? ACCENT : "#000",
+                border: `1px solid ${ACCENT}`,
+                borderRadius: 10, padding: "10px 28px", fontSize: 14,
+                fontWeight: 700, cursor: isRunning ? "not-allowed" : "pointer",
+                transition: "all 0.2s", opacity: urlList.length === 0 ? 0.5 : 1
+              }}
+            >
+              {isRunning ? "⏳ Generate ho raha hai..." : "✨ Alt Text Generate Karo"}
+            </button>
+          </div>
+        </div>
+
+        {/* Results */}
+        {results.length > 0 && (
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <span style={{ fontSize: 13, color: "#888" }}>
+                {doneCount}/{results.length} complete
+              </span>
+              {doneCount > 0 && (
+                <button onClick={copyAll} style={{
+                  background: "transparent", color: ACCENT, border: `1px solid ${ACCENT}33`,
+                  borderRadius: 8, padding: "6px 16px", fontSize: 12,
+                  fontWeight: 600, cursor: "pointer"
+                }}>
+                  📋 Sab Copy Karo
+                </button>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {results.map((r, i) => (
+                <ResultCard key={i} {...r} index={i} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Guide */}
+        {results.length === 0 && (
+          <div style={{
+            background: CARD, border: `1px solid ${BORDER}`, borderRadius: 14,
+            padding: "20px 24px", marginTop: 8
+          }}>
+            <h3 style={{ fontSize: 13, fontWeight: 700, color: ACCENT, margin: "0 0 12px" }}>
+              Kaise use karein?
+            </h3>
+            {[
+              ["1", "Upar textarea mein image URLs paste karein (max 10, ek line mein ek)"],
+              ["2", "\"Alt Text Generate Karo\" button click karein"],
+              ["3", "AI har image ko deeply analyze karega (sirf URL slug nahi)"],
+              ["4", "75–100 character ka SEO-friendly alt text milega"],
+            ].map(([n, t]) => (
+              <div key={n} style={{ display: "flex", gap: 12, marginBottom: 10 }}>
+                <span style={{
+                  width: 22, height: 22, borderRadius: "50%", background: `${ACCENT}22`,
+                  color: ACCENT, fontSize: 11, fontWeight: 800, display: "flex",
+                  alignItems: "center", justifyContent: "center", flexShrink: 0
+                }}>{n}</span>
+                <span style={{ fontSize: 13, color: "#999", lineHeight: 1.5 }}>{t}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
